@@ -1,0 +1,184 @@
+От <!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tactical Radar: V9 Clean</title>
+    <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        :root { 
+            --panel: rgba(10, 12, 15, 0.98); 
+            --orange: #ff9f43; --danger: #ff4d4d; 
+            --recon: #4facfe; --gerbera: #00ff00; 
+            --plane: #ffffff; --shahed: #ff9f43;
+            --ship: #95a5a6;
+        }
+        body, html { margin: 0; padding: 0; height: 100vh; font-family: 'Share Tech Mono', monospace; overflow: hidden; background: #000; }
+        #map { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; background: #000; }
+
+        .ui { position: absolute; z-index: 1000; background: var(--panel); border: 1px solid #333; border-radius: 4px; color: white; transition: all 0.3s ease; }
+        .left-panel { top: 10px; left: 10px; display: flex; flex-direction: column; gap: 8px; }
+        .time-box { padding: 4px 10px; border-left: 3px solid var(--orange); }
+        .clock { font-size: 18px; font-weight: bold; }
+
+        .menu { width: 210px; overflow: hidden; max-height: 700px; }
+        .menu.collapsed { max-height: 28px; }
+        .menu-h { background: #1a1e24; padding: 6px 10px; cursor: pointer; font-size: 9px; color: var(--orange); display: flex; justify-content: space-between; align-items: center; }
+        .menu-b { padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+
+        .btn { background: transparent; border: 1px solid #444; color: #aaa; padding: 5px; font-size: 9px; cursor: pointer; text-transform: uppercase; font-family: inherit; text-align: left; }
+        .btn.active { border-color: var(--orange); color: var(--orange); background: rgba(255, 159, 67, 0.1); }
+        .btn-blue { border-color: var(--recon); color: var(--recon); font-weight: bold; margin-top: 5px; }
+        .btn-red { border-color: var(--danger); color: var(--danger); text-align: center; margin-top: 5px; font-weight: bold; }
+
+        .legend { bottom: 15px; right: 15px; width: 135px; padding: 8px; font-size: 9px; }
+        .legend-title { font-size: 10px; color: #888; margin-bottom: 6px; text-transform: uppercase; text-align: center; border-bottom: 1px solid #333; padding-bottom: 3px; }
+        .leg-item { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; color: #ccc; }
+        .leg-ico { width: 10px; height: 10px; border-radius: 2px; }
+
+        .eta-label { font-size: 9px; background: rgba(0,0,0,0.85); color: #fff; padding: 1px 4px; border: 1px solid var(--orange); position: absolute; top: -25px; left: 15px; white-space: nowrap; z-index: 2000; }
+        .launch-marker { width: 14px; height: 14px; border: 2px dashed var(--orange); border-radius: 50%; background: rgba(255, 159, 67, 0.1); }
+        .node-target { width: 12px; height: 12px; background: var(--danger); border-radius: 50%; border: 2px solid white; box-shadow: 0 0 15px var(--danger); animation: pulse 1.5s infinite; }
+        @keyframes pulse { 0% { transform: scale(1); opacity: 1; } 100% { transform: scale(2.5); opacity: 0; } }
+        
+        .m-ico { filter: drop-shadow(0 0 3px rgba(255,255,255,0.3)); transition: transform 0.1s linear; }
+    </style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<div class="left-panel">
+    <div class="ui time-box"><div id="t" class="clock">00:00:00</div></div>
+
+    <div class="ui menu" id="radarMenu">
+        <div class="menu-h" onclick="document.getElementById('radarMenu').classList.toggle('collapsed')">
+            <span>ЗАГРОЗИ_ТА_ЦІЛІ</span><span>[+/-]</span>
+        </div><div class="menu-b">
+            <button class="btn" id="b-target" onclick="setMode('target')">📍 ВКАЗАТИ ЦІЛЬ</button>
+            <button class="btn btn-blue" id="b-base" onclick="setMode('base')">🏗️ ДОДАТИ НОВУ БАЗУ</button>
+            <hr style="border:0; border-top:1px solid #333; margin:2px 0;">
+            <button class="btn" id="b-shahed" onclick="setMode('shahed')">🚀 ПУСК: ШАХЕД (185)</button>
+            <button class="btn" id="b-rkt" onclick="setMode('rkt')">⚡ ПУСК: РАКЕТА (900)</button>
+            <button class="btn" id="b-recon" onclick="setMode('recon')">🛰️ ПУСК: РОЗВІДКА (110)</button>
+            <button class="btn" id="b-gerbera" onclick="setMode('gerbera')">🍀 ПУСК: ГЕРБЕРА (150)</button>
+            <button class="btn" id="b-plane" onclick="setMode('plane')">✈️ ПУСК: АВІАЦІЯ (750)</button>
+            <button class="btn" id="b-ship" onclick="setMode('ship')">⚓ РОЗМІСТИТИ КОРАБЕЛЬ</button>
+            <button class="btn btn-red" onclick="location.reload()">ОЧИСТИТИ КАРТУ</button>
+        </div>
+    </div>
+</div>
+
+<div class="ui legend">
+    <div class="legend-title">Легенда</div>
+    <div class="leg-item"><div class="leg-ico" style="background:var(--shahed);"></div>Шахед</div>
+    <div class="leg-item"><div class="leg-ico" style="background:var(--danger);"></div>Ракета</div>
+    <div class="leg-item"><div class="leg-ico" style="background:var(--recon);"></div>Розвідка</div>
+    <div class="leg-item"><div class="leg-ico" style="background:var(--gerbera);"></div>Гербера</div>
+    <div class="leg-item"><div class="leg-ico" style="background:var(--plane);"></div>Авіація</div>
+    <div class="leg-item"><div class="leg-ico" style="background:var(--ship);"></div>Корабель</div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+    setInterval(() => { document.getElementById('t').innerText = new Date().toLocaleTimeString('uk-UA'); }, 1000);
+
+    const map = L.map('map', { zoomControl: false, attributionControl: false }).setView([48.5, 35.0], 6);
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png').addTo(map);
+
+    const points = [
+        { n: "ЧАУДА", p: [45.0, 35.8] }, { n: "ПРИМ.-АХТАРСЬК", p: [46.0, 38.2] },
+        { n: "КУРСЬК", p: [51.7, 36.2] }, { n: "БЄЛГОРОД", p: [50.6, 36.5] },
+        { n: "ДОНЕЦЬК", p: [48.0, 37.8] }, { n: "БЕРДЯНСЬК", p: [46.7, 36.8] },
+        { n: "ЛУГАНСЬК", p: [48.5, 39.3] }, { n: "КАСПІЙ", p: [41.0, 52.0] },
+        { n: "ЕНГЕЛЬС-2", p: [51.4, 46.2] }, { n: "ОЛЕНЬЯ", p: [68.1, 33.3] }
+    ];
+
+    function createBaseMarker(pos, name) {
+        L.marker(pos, { icon: L.divIcon({ className:'', html:'<div class="launch-marker"></div>', iconSize:[14,14] }) })
+        .addTo(map).bindTooltip(name, { permanent: true, direction: 'top', className: 'eta-label', offset: [0, -5] });
+    }
+
+    points.forEach(lp => createBaseMarker(lp.p, lp.n));
+
+    let mode = 'target', activeTarget = null, objs = [];
+    const cfg = { 
+        shahed: { v: 185, c: '#ff9f43', n: "SHD", type: 'tri' }, 
+        rkt: { v: 900, c: '#ff4d4d', n: "RKT", type: 'tri' },
+        recon: { v: 110, c: '#4facfe', n: "RCN", type: 'tri' },
+        gerbera: { v: 150, c: '#00ff00', n: "GRB", type: 'tri' },
+        plane: { v: 750, c: '#ffffff', n: "AIR", type: 'plane' },
+        ship: { v: 0, c: '#95a5a6', n: "SHIP", type: 'ship' } 
+    };
+
+    function setMode(m) {
+        mode = m;
+        document.querySelectorAll('.btn').forEach(b => b.classList.remove('active'));
+        if (document.getElementById('b-' + m)) document.getElementById('b-' + m).classList.add('active');
+    }
+    setMode('target');
+
+    map.on('click', e => {
+        if (mode === 'target') {
+            if (activeTarget) map.removeLayer(activeTarget.marker);
+            activeTarget = { marker: L.marker(e.latlng, { icon: L.divIcon({className:'', html:'<div class="node-target"></div>', iconSize:[12,12]}) }).addTo(map), pos: e.latlng };} else if (mode === 'base') {
+            createBaseMarker(e.latlng, "НОВА БАЗА");
+        } else if (cfg[mode]) {
+            const s = cfg[mode];
+            let iconHtml = '';
+            
+            if(s.type === 'plane') {
+                iconHtml = <svg width="26" height="26" viewBox="0 0 24 24" fill="${s.c}"><path d="M21,16L21,14L13,9L13,3.5A1.5,1.5 0 0,0 11.5,2A1.5,1.5 0 0,0 10,3.5L10,9L2,14L2,16L10,13.5L10,19L8,20.5L8,22L11.5,21L15,22L15,20.5L13,19L13,13.5L21,16Z"/></svg>;
+            } else if(s.type === 'ship') {
+                iconHtml = <svg width="30" height="30" viewBox="0 0 100 100"><path d="M5,80 L25,80 L28,70 L72,70 L75,80 L95,80 L98,85 L2,85 Z" fill="${s.c}" stroke="black"/><path d="M30,70 L30,55 L70,55 L70,70 Z" fill="${s.c}" stroke="black"/></svg>;
+            } else {
+                iconHtml = <svg width="22" height="22" viewBox="0 0 100 100"><polygon points="50,5 95,95 50,75 5,95" fill="${s.c}" stroke="black" stroke-width="5"/></svg>;
+            }
+
+            const m = L.marker(e.latlng, { 
+                icon: L.divIcon({
+                    className: '', 
+                    html: <div class="m-ico"><div class="eta-label" style="display:none"></div>${iconHtml}</div>, 
+                    iconSize: [30,30], iconAnchor: [15,15]
+                }) 
+            }).addTo(map);
+            
+            if (s.v > 0) {
+                objs.push({ m, cur: L.latLng(e.latlng.lat, e.latlng.lng), speed: s.v, name: s.n, last: Date.now() });
+            }
+        }
+    });
+
+    function engine() {
+        const now = Date.now();
+        objs.forEach((o, i) => {
+            const dt = (now - o.last) / 1000;
+            o.last = now;
+            const el = o.m.getElement();
+            if (!activeTarget) { if (el) el.querySelector('.eta-label').style.display = 'none'; return; }
+
+            const dist = map.distance(o.cur, activeTarget.pos) / 1000;
+            if (dist < 0.6) { map.removeLayer(o.m); objs.splice(i, 1); return; }
+
+            const step = (o.speed / 3600) * dt;
+            const bearing = Math.atan2(activeTarget.pos.lng - o.cur.lng, activeTarget.pos.lat - o.cur.lat);
+            
+            o.cur.lat += (step / 111.32) * Math.cos(bearing);
+            o.cur.lng += (step / (111.32 * Math.cos(o.cur.lat * Math.PI / 180))) * Math.sin(bearing);
+            o.m.setLatLng(o.cur);
+
+            if (el) {
+                const label = el.querySelector('.eta-label');
+                label.style.display = 'block';
+                const h = dist / o.speed;
+                label.innerText = ${o.name} | ${dist.toFixed(1)}km | ${Math.floor(h*60)}m;
+                el.querySelector('.m-ico').style.transform = rotate(${(bearing * 180 / Math.PI)}deg);
+            }
+        });
+        requestAnimationFrame(engine);
+    }
+    engine();
+</script>
+</body>
+</html>
